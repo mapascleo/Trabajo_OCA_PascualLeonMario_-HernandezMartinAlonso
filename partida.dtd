@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!ELEMENT partida (fechas, jugadores, movimientos, resultadoFinal)>
+<!ATTLIST partida
+    id ID #REQUIRED
+    estadoFinal (COMPLETADA | CANCELADA_POR_ABANDONO) #REQUIRED
+>
+
+<!ELEMENT fechas (inicio, fin)>
+<!ELEMENT inicio (#PCDATA)>
+<!ELEMENT fin (#PCDATA)>
+
+<!ELEMENT jugadores (jugador+)>
+<!ELEMENT jugador (nombre, estadisticas)>
+<!ATTLIST jugador
+    idJugador ID #REQUIRED
+    ordenTurno CDATA #REQUIRED
+    estadoConexion (CONECTADO | DESCONECTADO) "CONECTADO"
+>
+<!ELEMENT nombre (#PCDATA)>
+<!ELEMENT estadisticas (tiradasRealizadas, casillasEspeciales, casillaFinal)>
+<!ELEMENT tiradasRealizadas (#PCDATA)>
+<!ELEMENT casillasEspeciales (#PCDATA)>
+<!ELEMENT casillaFinal (#PCDATA)>
+
+<!ELEMENT movimientos (movimiento*)>
+<!ELEMENT movimiento (jugadorMovimiento, dado, casillaOrigen, casillaDestino, casillaEspecial, penalizacion, accion)>
+<!ATTLIST movimiento
+    numero CDATA #REQUIRED
+    repiteTurno (SI | NO) "NO"
+>
+<!ELEMENT jugadorMovimiento (#PCDATA)>
+<!ELEMENT dado (#PCDATA)>
+<!ELEMENT casillaOrigen (#PCDATA)>
+<!ELEMENT casillaDestino (#PCDATA)>
+<!ELEMENT casillaEspecial (#PCDATA)>
+<!ELEMENT penalizacion (#PCDATA)>
+<!ELEMENT accion (#PCDATA)>
+
+<!ELEMENT resultadoFinal (ganador, totalMovimientos)>
+<!ELEMENT ganador (#PCDATA)>
+<!ELEMENT totalMovimientos (#PCDATA)>

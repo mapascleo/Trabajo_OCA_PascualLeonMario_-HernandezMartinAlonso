@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 
 import es.unirioja.sdis.oca.comun.EstadoJugador;
 import es.unirioja.sdis.oca.comun.Mensaje;
@@ -12,6 +13,8 @@ import es.unirioja.sdis.oca.comun.TipoMensaje;
 import es.unirioja.sdis.oca.comun.UtilidadesIO;
 
 public class ManejadorCliente implements Runnable {
+
+    private static final int TIMEOUT_TURNO_MS = 60000;
 
     private final Socket socket;
     private final PartidaOca partida;
@@ -37,7 +40,6 @@ public class ManejadorCliente implements Runnable {
             return;
         }
         try {
-          
             oos.reset();
             oos.writeObject(mensaje);
             oos.flush();
@@ -51,15 +53,15 @@ public class ManejadorCliente implements Runnable {
         try {
             socket.setTcpNoDelay(true);
             socket.setKeepAlive(true);
+            socket.setSoTimeout(TIMEOUT_TURNO_MS);
 
-           
             oos = new ObjectOutputStream(socket.getOutputStream());
             oos.flush();
             ois = new ObjectInputStream(socket.getInputStream());
 
             Mensaje msgInicial = (Mensaje) ois.readObject();
             if (msgInicial.getTipo() != TipoMensaje.LOGIN) {
-                enviarMensaje(new Mensaje(TipoMensaje.ERROR, "Se esperaba LOGIN."));
+                enviarMensaje(new Mensaje(TipoMensaje.ERROR, "Se esperaba un mensaje de LOGIN."));
                 return;
             }
 
@@ -71,21 +73,26 @@ public class ManejadorCliente implements Runnable {
             Thread.currentThread().setName("Hilo-Jugador-" + estadoJugador.getNombre());
 
             while (!partida.isFinalizada() && !Thread.currentThread().isInterrupted()) {
-                Mensaje peticion = (Mensaje) ois.readObject();
-                if (peticion == null) {
-                    break;
-                }
-                if (peticion.getTipo() == TipoMensaje.TIRAR_DADO) {
-                    partida.procesarTirada(this);
-                } else if (peticion.getTipo() == TipoMensaje.DESCONEXION) {
-                    break;
+                try {
+                    Mensaje peticion = (Mensaje) ois.readObject();
+                    if (peticion == null) {
+                        break;
+                    }
+                    if (peticion.getTipo() == TipoMensaje.TIRAR_DADO) {
+                        partida.procesarTirada(this);
+                    } else if (peticion.getTipo() == TipoMensaje.DESCONEXION) {
+                        break;
+                    }
+                } catch (SocketTimeoutException ste) {
+                    partida.gestionarTimeoutTurno(this);
                 }
             }
         } catch (EOFException | IOException e) {
-           
+            
         } catch (ClassNotFoundException cnfe) {
             cnfe.printStackTrace();
         } finally {
+            partida.manejarDesconexion(this);
             UtilidadesIO.cerrar(ois);
             UtilidadesIO.cerrar(oos);
             UtilidadesIO.cerrar(socket);

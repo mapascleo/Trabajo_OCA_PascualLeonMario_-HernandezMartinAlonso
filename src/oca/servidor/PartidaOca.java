@@ -2,6 +2,7 @@ package es.unirioja.sdis.oca.servidor;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Random;
@@ -22,6 +23,8 @@ public class PartidaOca {
     private final List<EventoMovimiento> historialMovimientos;
     private final Random generadorDado;
 
+    private String fechaInicio;
+    private String fechaFin;
     private int indiceTurnoActual;
     private boolean enCurso;
     private boolean finalizada;
@@ -31,7 +34,7 @@ public class PartidaOca {
         this.idPartida = "PARTIDA_" + sdfId.format(new Date());
         this.numJugadoresEsperados = numJugadoresEsperados;
         this.barreraInicio = new CountDownLatch(numJugadoresEsperados);
-        this.clientesConectados = new ArrayList<ManejadorCliente>();
+        this.clientesConectados = Collections.synchronizedList(new ArrayList<ManejadorCliente>());
         this.estadosJugadores = new ArrayList<EstadoJugador>();
         this.historialMovimientos = new ArrayList<EventoMovimiento>();
         this.generadorDado = new Random();
@@ -44,16 +47,30 @@ public class PartidaOca {
         return barreraInicio;
     }
 
-    public boolean isFinalizada() {
+    public synchronized boolean isEnCurso() {
+        return enCurso;
+    }
+
+    public synchronized boolean isFinalizada() {
         return finalizada;
     }
 
-    
-    public boolean registrarJugador(ManejadorCliente manejador, String nombrePropuesto) {
+    public synchronized boolean registrarJugador(ManejadorCliente manejador, String nombrePropuesto) {
         if (enCurso || finalizada || estadosJugadores.size() >= numJugadoresEsperados) {
             return false;
         }
-        String nombreFinal = nombrePropuesto.trim().isEmpty() ? "Jugador" : nombrePropuesto.trim();
+
+        String nombreFinal = nombrePropuesto.trim();
+        if (nombreFinal.isEmpty()) {
+            nombreFinal = "Jugador";
+        }
+        for (EstadoJugador ej : estadosJugadores) {
+            if (ej.getNombre().equalsIgnoreCase(nombreFinal)) {
+                nombreFinal = nombreFinal + "_" + (estadosJugadores.size() + 1);
+                break;
+            }
+        }
+
         int orden = estadosJugadores.size() + 1;
         EstadoJugador nuevoEstado = new EstadoJugador(nombreFinal, orden);
         estadosJugadores.add(nuevoEstado);
@@ -61,30 +78,46 @@ public class PartidaOca {
         manejador.setEstadoJugador(nuevoEstado);
 
         manejador.enviarMensaje(new Mensaje(TipoMensaje.BIENVENIDA,
-                "Bienvenido " + nombreFinal + " (Turno " + orden + "). Esperando jugadores..."));
+                "Bienvenido a la partida " + idPartida + " como '" + nombreFinal + "' (Turno " + orden + "). "
+                + "Esperando a que se completen los " + numJugadoresEsperados + " jugadores ("
+                + estadosJugadores.size() + "/" + numJugadoresEsperados + ")..."));
+
         difundirMensaje(new Mensaje(TipoMensaje.ESTADO_PARTIDA,
-                "Se ha unido " + nombreFinal + " (" + estadosJugadores.size() + "/" + numJugadoresEsperados + ")",
-                "", estadosJugadores));
+                "[Sala de espera] Se ha unido " + nombreFinal + " (" + estadosJugadores.size()
+                + "/" + numJugadoresEsperados + " jugadores listos).",
+                "", obtenerCopiaEstados()));
 
         barreraInicio.countDown();
         return true;
     }
 
-    public void iniciarPartida() {
-        this.enCurso = true;
-        this.indiceTurnoActual = 0;
-        System.out.println("[SERVIDOR] Comienza la partida " + idPartida);
-        notificarTurnoActual("¡Comienza la partida!");
-    }
-
-    
-    public void procesarTirada(ManejadorCliente solicitante) {
-        if (!enCurso || finalizada) {
+    public synchronized void iniciarPartida() {
+        if (enCurso || finalizada) {
             return;
         }
+        if (contarJugadoresConectados() < 2) {
+            finalizarPartida("CANCELADA_POR_ABANDONO", "Sin ganador (jugadores insuficientes al iniciar)");
+            return;
+        }
+        this.fechaInicio = formatearFechaActual();
+        this.enCurso = true;
+        this.indiceTurnoActual = 0;
+
+        System.out.println("[SERVIDOR] ¡Comienza la partida " + idPartida + "!");
+        avanzarHastaJugadorDisponible(false);
+        notificarTurnoActual("¡Comienza el Juego de la Oca! Todos los jugadores están en la casilla 1.");
+    }
+
+    public synchronized void procesarTirada(ManejadorCliente solicitante) {
+        if (!enCurso || finalizada) {
+            solicitante.enviarMensaje(new Mensaje(TipoMensaje.ERROR, "La partida no está en curso."));
+            return;
+        }
+
         EstadoJugador jugadorEnTurno = estadosJugadores.get(indiceTurnoActual);
         if (solicitante.getEstadoJugador() != jugadorEnTurno) {
-            solicitante.enviarMensaje(new Mensaje(TipoMensaje.ERROR, "No es tu turno."));
+            solicitante.enviarMensaje(new Mensaje(TipoMensaje.ERROR,
+                    "No es tu turno. Actualmente es el turno de " + jugadorEnTurno.getNombre() + "."));
             return;
         }
 
@@ -106,53 +139,195 @@ public class PartidaOca {
                 casillaOrigen, res.getCasillaFinal(), res.getTipoCasilla(),
                 res.getPenalizacion(), res.isTurnoExtra(), res.getExplicacion()));
 
+        System.out.println("[JUGADA #" + numMov + "] " + res.getExplicacion());
+
         if (res.getCasillaFinal() == TableroOca.CASILLA_META) {
-            this.enCurso = false;
-            this.finalizada = true;
-            difundirMensaje(new Mensaje(TipoMensaje.FIN_PARTIDA,
-                    "¡FIN DE LA PARTIDA! Ganador: " + jugadorEnTurno.getNombre(), "", estadosJugadores));
+            difundirMensaje(new Mensaje(TipoMensaje.RESULTADO_TIRADA,
+                    res.getExplicacion(), jugadorEnTurno.getNombre(), obtenerCopiaEstados()));
+            finalizarPartida("COMPLETADA", jugadorEnTurno.getNombre());
             return;
         }
 
         if (!res.isTurnoExtra()) {
-            avanzarTurno();
+            avanzarHastaJugadorDisponible(true);
         }
+
         notificarTurnoActual(res.getExplicacion());
     }
 
-    private void avanzarTurno() {
+    public synchronized void gestionarTimeoutTurno(ManejadorCliente manejador) {
+        if (!enCurso || finalizada) {
+            return;
+        }
+        EstadoJugador jugadorEnTurno = estadosJugadores.get(indiceTurnoActual);
+        if (manejador.getEstadoJugador() == jugadorEnTurno) {
+            String aviso = "[TIEMPO AGOTADO] " + jugadorEnTurno.getNombre()
+                    + " tardó demasiado en lanzar el dado. Se salta su turno automáticamente.";
+            System.out.println(aviso);
+            avanzarHastaJugadorDisponible(true);
+            notificarTurnoActual(aviso);
+        }
+    }
+
+    public synchronized void manejarDesconexion(ManejadorCliente manejador) {
+        EstadoJugador ej = manejador.getEstadoJugador();
+        clientesConectados.remove(manejador);
+        if (ej == null || !ej.isConectado()) {
+            return;
+        }
+        ej.setConectado(false);
+        String msgDesconexion = "[DESCONEXIÓN] El jugador " + ej.getNombre() + " ha abandonado la partida.";
+        System.out.println(msgDesconexion);
+
+        if (!enCurso && !finalizada) {
+            difundirMensaje(new Mensaje(TipoMensaje.ESTADO_PARTIDA, msgDesconexion, "", obtenerCopiaEstados()));
+            return;
+        }
+
+        if (finalizada) {
+            return;
+        }
+
+        int conectadosRestantes = contarJugadoresConectados();
+        if (conectadosRestantes == 0) {
+            finalizarPartida("CANCELADA_POR_ABANDONO", "Ninguno (todos los jugadores se desconectaron)");
+            return;
+        } else if (conectadosRestantes == 1 && numJugadoresEsperados > 1) {
+            EstadoJugador unicoSuperviviente = obtenerUnicoConectado();
+            String nombreGanador = unicoSuperviviente != null
+                    ? unicoSuperviviente.getNombre() + " (por abandono del resto)"
+                    : "Sin ganador";
+            difundirMensaje(new Mensaje(TipoMensaje.ESTADO_PARTIDA, msgDesconexion, "", obtenerCopiaEstados()));
+            finalizarPartida("COMPLETADA", nombreGanador);
+            return;
+        }
+
+        if (estadosJugadores.get(indiceTurnoActual) == ej) {
+            avanzarHastaJugadorDisponible(true);
+            notificarTurnoActual(msgDesconexion + " El turno pasa al siguiente jugador.");
+        } else {
+            String actual = estadosJugadores.get(indiceTurnoActual).getNombre();
+            difundirMensaje(new Mensaje(TipoMensaje.ESTADO_PARTIDA,
+                    msgDesconexion + " Sigue siendo el turno de " + actual + ".",
+                    actual, obtenerCopiaEstados()));
+        }
+    }
+
+    private void avanzarHastaJugadorDisponible(boolean avanzarPrimero) {
         int total = estadosJugadores.size();
-        indiceTurnoActual = (indiceTurnoActual + 1) % total;
-        for (int i = 0; i < total * 4; i++) {
+        if (avanzarPrimero) {
+            indiceTurnoActual = (indiceTurnoActual + 1) % total;
+        }
+
+        int vueltasSeguridad = 0;
+        while (vueltasSeguridad < total * 4) {
             EstadoJugador candidato = estadosJugadores.get(indiceTurnoActual);
-            if (candidato.getTurnosPenalizacion() > 0) {
-                candidato.setTurnosPenalizacion(candidato.getTurnosPenalizacion() - 1);
+            if (!candidato.isConectado()) {
+                indiceTurnoActual = (indiceTurnoActual + 1) % total;
+            } else if (candidato.getTurnosPenalizacion() > 0) {
+                int restantes = candidato.getTurnosPenalizacion() - 1;
+                candidato.setTurnosPenalizacion(restantes);
+                String avisoCastigo = "[PENALIZACIÓN] " + candidato.getNombre()
+                        + " cumple 1 turno sin tirar en la casilla " + candidato.getCasillaActual()
+                        + " (le quedan " + restantes + " turno(s) de penalización).";
+                System.out.println(avisoCastigo);
+                difundirMensaje(new Mensaje(TipoMensaje.ESTADO_PARTIDA, avisoCastigo, "", obtenerCopiaEstados()));
                 indiceTurnoActual = (indiceTurnoActual + 1) % total;
             } else {
                 break;
             }
+            vueltasSeguridad++;
         }
     }
 
-    private void notificarTurnoActual(String detalle) {
-        EstadoJugador activo = estadosJugadores.get(indiceTurnoActual);
+    private void notificarTurnoActual(String detalleJugadaAnterior) {
+        EstadoJugador jugadorActivo = estadosJugadores.get(indiceTurnoActual);
+        String nombreTurno = jugadorActivo.getNombre();
+
         difundirMensaje(new Mensaje(TipoMensaje.ESTADO_PARTIDA,
-                detalle + "\n>>> Turno de: " + activo.getNombre(),
-                activo.getNombre(), estadosJugadores));
+                detalleJugadaAnterior + "\n>>> Turno actual: " + nombreTurno
+                + " (Casilla " + jugadorActivo.getCasillaActual() + ")",
+                nombreTurno, obtenerCopiaEstados()));
 
         for (ManejadorCliente mc : clientesConectados) {
-            if (mc.getEstadoJugador() == activo) {
+            if (mc.getEstadoJugador() == jugadorActivo) {
                 mc.enviarMensaje(new Mensaje(TipoMensaje.TU_TURNO,
-                        "¡Es tu turno, " + activo.getNombre() + "! Pulsa ENTER para tirar.",
-                        activo.getNombre(), estadosJugadores));
+                        "¡Es tu turno, " + nombreTurno + "! Pulsa ENTER para lanzar el dado (o escribe SALIR).",
+                        nombreTurno, obtenerCopiaEstados()));
                 break;
             }
         }
     }
 
-    private void difundirMensaje(Mensaje mensaje) {
-        for (ManejadorCliente cliente : clientesConectados) {
-            cliente.enviarMensaje(mensaje);
+    private void finalizarPartida(String estadoFinal, String ganador) {
+        this.enCurso = false;
+        this.finalizada = true;
+        this.fechaFin = formatearFechaActual();
+        if (this.fechaInicio == null) {
+            this.fechaInicio = this.fechaFin;
         }
+
+        String rutaXML = GestorXMLPartida.guardarPartidaXML(
+                idPartida, fechaInicio, fechaFin, estadoFinal, ganador,
+                estadosJugadores, historialMovimientos);
+
+        String resumen = "\n======================================================\n"
+                + "              ¡FIN DE LA PARTIDA!                     \n"
+                + "  Ganador: " + ganador + "\n"
+                + "  Partida registrada en XML: " + rutaXML + "\n"
+                + "======================================================";
+
+        System.out.println(resumen);
+        difundirMensaje(new Mensaje(TipoMensaje.FIN_PARTIDA, resumen, "", obtenerCopiaEstados()));
+    }
+
+    private void difundirMensaje(Mensaje mensaje) {
+        synchronized (clientesConectados) {
+            for (ManejadorCliente cliente : clientesConectados) {
+                cliente.enviarMensaje(mensaje);
+            }
+        }
+    }
+
+    private List<EstadoJugador> obtenerCopiaEstados() {
+        List<EstadoJugador> copia = new ArrayList<EstadoJugador>();
+        for (EstadoJugador ej : estadosJugadores) {
+            EstadoJugador clon = new EstadoJugador(ej.getNombre(), ej.getOrdenTurno());
+            clon.setCasillaActual(ej.getCasillaActual());
+            clon.setTurnosPenalizacion(ej.getTurnosPenalizacion());
+            clon.setConectado(ej.isConectado());
+            for (int i = 0; i < ej.getNumeroTiradas(); i++) {
+                clon.incrementarTiradas();
+            }
+            for (int i = 0; i < ej.getCasillasEspecialesPisadas(); i++) {
+                clon.incrementarCasillasEspeciales();
+            }
+            copia.add(clon);
+        }
+        return copia;
+    }
+
+    private int contarJugadoresConectados() {
+        int cont = 0;
+        for (EstadoJugador ej : estadosJugadores) {
+            if (ej.isConectado()) {
+                cont++;
+            }
+        }
+        return cont;
+    }
+
+    private EstadoJugador obtenerUnicoConectado() {
+        for (EstadoJugador ej : estadosJugadores) {
+            if (ej.isConectado()) {
+                return ej;
+            }
+        }
+        return null;
+    }
+
+    private String formatearFechaActual() {
+        SimpleDateFormat sdf = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss");
+        return sdf.format(new Date());
     }
 }
