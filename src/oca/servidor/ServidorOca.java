@@ -1,6 +1,7 @@
-package es.unirioja.sdis.oca.servidor;
+package oca.servidor;
 
 import java.io.BufferedReader;
+
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.InetAddress;
@@ -10,7 +11,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
-import es.unirioja.sdis.oca.comun.UtilidadesIO;
+import oca.comun.UtilidadesIO;
 
 public class ServidorOca {
 

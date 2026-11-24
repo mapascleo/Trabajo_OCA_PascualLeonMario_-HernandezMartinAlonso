@@ -1,6 +1,7 @@
-package es.unirioja.sdis.oca.servidor;
+package oca.servidor;
 
 import java.text.SimpleDateFormat;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
@@ -8,10 +9,10 @@ import java.util.List;
 import java.util.Random;
 import java.util.concurrent.CountDownLatch;
 
-import es.unirioja.sdis.oca.comun.EstadoJugador;
-import es.unirioja.sdis.oca.comun.Mensaje;
-import es.unirioja.sdis.oca.comun.TipoMensaje;
-import es.unirioja.sdis.oca.servidor.TableroOca.ResultadoMovimiento;
+import oca.comun.EstadoJugador;
+import oca.comun.Mensaje;
+import oca.comun.TipoMensaje;
+import oca.servidor.TableroOca.ResultadoMovimiento;
 
 public class PartidaOca {
 

@@ -1,4 +1,4 @@
-package es.unirioja.sdis.oca.servidor;
+package oca.servidor;
 
 public class TableroOca {
 

@@ -1,6 +1,7 @@
-package es.unirioja.sdis.oca.cliente;
+package oca.cliente;
 
 import java.io.BufferedReader;
+
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -9,10 +10,10 @@ import java.io.ObjectOutputStream;
 import java.net.Socket;
 import java.util.List;
 
-import es.unirioja.sdis.oca.comun.EstadoJugador;
-import es.unirioja.sdis.oca.comun.Mensaje;
-import es.unirioja.sdis.oca.comun.TipoMensaje;
-import es.unirioja.sdis.oca.comun.UtilidadesIO;
+import oca.comun.EstadoJugador;
+import oca.comun.Mensaje;
+import oca.comun.TipoMensaje;
+import oca.comun.UtilidadesIO;
 
 public class ClienteOca {
 

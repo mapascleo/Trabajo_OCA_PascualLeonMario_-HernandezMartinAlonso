@@ -1,16 +1,17 @@
-package es.unirioja.sdis.oca.servidor;
+package oca.servidor;
 
 import java.io.EOFException;
+
 import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 
-import es.unirioja.sdis.oca.comun.EstadoJugador;
-import es.unirioja.sdis.oca.comun.Mensaje;
-import es.unirioja.sdis.oca.comun.TipoMensaje;
-import es.unirioja.sdis.oca.comun.UtilidadesIO;
+import oca.comun.EstadoJugador;
+import oca.comun.Mensaje;
+import oca.comun.TipoMensaje;
+import oca.comun.UtilidadesIO;
 
 public class ManejadorCliente implements Runnable {
 
@@ -87,7 +88,7 @@ public class ManejadorCliente implements Runnable {
                     partida.gestionarTimeoutTurno(this);
                 }
             }
-        } catch (EOFException | IOException e) {
+        } catch (IOException e) {
             
         } catch (ClassNotFoundException cnfe) {
             cnfe.printStackTrace();

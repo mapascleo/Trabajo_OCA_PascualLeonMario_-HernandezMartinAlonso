@@ -1,6 +1,7 @@
-package es.unirioja.sdis.oca.servidor;
+package oca.servidor;
 
 import java.io.File;
+
 import java.util.List;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -13,7 +14,7 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
-import es.unirioja.sdis.oca.comun.EstadoJugador;
+import oca.comun.EstadoJugador;
 
 public class GestorXMLPartida {
 
