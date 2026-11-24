@@ -1,7 +1,7 @@
 package oca.servidor;
 
 import java.io.File;
-
+import java.util.ArrayList;
 import java.util.List;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -18,7 +18,7 @@ import oca.comun.EstadoJugador;
 
 public class GestorXMLPartida {
 
-    private static final String DIRECTORIO_XML = "partidas_xml";
+	private static final String DIRECTORIO_XML = "partidas_xml";
 
     public static String guardarPartidaXML(String idPartida, String fechaInicio, String fechaFin,
                                            String estadoFinal, String ganador,
@@ -121,9 +121,13 @@ public class GestorXMLPartida {
             File archivoSalida = new File(carpeta, idPartida + ".xml");
             TransformerFactory transformerFactory = TransformerFactory.newInstance();
             Transformer transformer = transformerFactory.newTransformer();
+          
+            transformer.setOutputProperty(OutputKeys.INDENT, "yes");
             transformer.setOutputProperty(OutputKeys.ENCODING, "UTF-8");
-            
-            transformer.setOutputProperty(OutputKeys.DOCTYPE_SYSTEM, "partida.dtd");
+            File dtdFile = new File("partida.dtd");
+            if (dtdFile.exists()) {
+                transformer.setOutputProperty(OutputKeys.DOCTYPE_SYSTEM, "../partida.dtd");
+            }
 
             DOMSource source = new DOMSource(doc);
             StreamResult result = new StreamResult(archivoSalida);
@@ -148,12 +152,16 @@ public class GestorXMLPartida {
             return;
         }
 
+        List<File> archivosXML = new ArrayList<File>();
         System.out.println("\n================ HISTORIAL DE PARTIDAS EN XML (DOM) ================");
         for (int i = 0; i < nombresArchivos.length; i++) {
             if (nombresArchivos[i].endsWith(".xml")) {
-                analizarFicheroPartidaDOM(new File(carpeta, nombresArchivos[i]));
+                File ficheroXML = new File(carpeta, nombresArchivos[i]);
+                archivosXML.add(ficheroXML);
+                analizarFicheroPartidaDOM(ficheroXML);
             }
         }
+        AnalizadorEstadisticasXML.analizarHistorialConcurrentemente(archivosXML);
         System.out.println("====================================================================\n");
     }
 
@@ -166,21 +174,41 @@ public class GestorXMLPartida {
             Element root = doc.getDocumentElement();
             String id = root.getAttribute("id");
             String estado = root.getAttribute("estadoFinal");
+
+            String inicio = obtenerTextoPrimerElemento(root, "inicio");
+            String fin = obtenerTextoPrimerElemento(root, "fin");
             String ganador = obtenerTextoPrimerElemento(root, "ganador");
             String totalMovs = obtenerTextoPrimerElemento(root, "totalMovimientos");
 
-            System.out.println("-> Partida ID: " + id + " | Estado: " + estado
-                    + " | Ganador: " + ganador + " | Movimientos: " + totalMovs);
+            System.out.println("-> Partida ID: " + id + " | Estado: " + estado);
+            System.out.println("   Inicio: " + inicio + " | Fin: " + fin);
+            System.out.println("   Ganador: " + ganador + " | Total movimientos: " + totalMovs);
 
             NodeList listaJugadores = root.getElementsByTagName("jugador");
+            System.out.println("   Participantes (" + listaJugadores.getLength() + "):");
             for (int j = 0; j < listaJugadores.getLength(); j++) {
                 Element elemJug = (Element) listaJugadores.item(j);
+                String orden = elemJug.getAttribute("ordenTurno");
+                String conexion = elemJug.getAttribute("estadoConexion");
                 String nombre = obtenerTextoPrimerElemento(elemJug, "nombre");
+                String tiradas = obtenerTextoPrimerElemento(elemJug, "tiradasRealizadas");
+                String especiales = obtenerTextoPrimerElemento(elemJug, "casillasEspeciales");
                 String casillaFin = obtenerTextoPrimerElemento(elemJug, "casillaFinal");
-                System.out.println("     * " + nombre + " -> Casilla final: " + casillaFin);
+                System.out.println("     * Turno " + orden + ": " + nombre + " | Casilla final: " + casillaFin
+                        + " | Tiradas: " + tiradas + " | Especiales: " + especiales + " [" + conexion + "]");
             }
+
+            NodeList listaMovimientos = root.getElementsByTagName("movimiento");
+            System.out.println("   Detalle de jugadas registradas (" + listaMovimientos.getLength() + "):");
+            for (int m = 0; m < listaMovimientos.getLength(); m++) {
+                Element elemMov = (Element) listaMovimientos.item(m);
+                String num = elemMov.getAttribute("numero");
+                String accion = obtenerTextoPrimerElemento(elemMov, "accion");
+                System.out.println("     [Mov " + num + "] " + accion);
+            }
+            System.out.println("--------------------------------------------------------------------");
         } catch (Exception e) {
-            System.out.println("[XML] Error al parsear " + ficheroXML.getName() + ": " + e.getMessage());
+            System.out.println("[XML] Error al parsear el archivo " + ficheroXML.getName() + ": " + e.getMessage());
         }
     }
 
@@ -191,4 +219,4 @@ public class GestorXMLPartida {
         }
         return "";
     }
-}
+    }
