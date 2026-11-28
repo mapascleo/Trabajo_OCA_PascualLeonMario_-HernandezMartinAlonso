@@ -16,6 +16,8 @@ import oca.servidor.TableroOca.ResultadoMovimiento;
 
 public class PartidaOca {
 
+    private static final long PERIODO_MONITOR_MS = 30000L;
+
     private final String idPartida;
     private final int numJugadoresEsperados;
     private final CountDownLatch barreraInicio;
@@ -24,6 +26,7 @@ public class PartidaOca {
     private final List<EventoMovimiento> historialMovimientos;
     private final Random generadorDado;
 
+    private MonitorTiempoPartida monitorTimer;
     private String fechaInicio;
     private String fechaFin;
     private int indiceTurnoActual;
@@ -54,6 +57,16 @@ public class PartidaOca {
 
     public synchronized boolean isFinalizada() {
         return finalizada;
+    }
+
+    public synchronized String obtenerResumenMonitor() {
+        if (!enCurso || estadosJugadores.isEmpty()) {
+            return "Partida sin iniciar";
+        }
+        EstadoJugador actual = estadosJugadores.get(indiceTurnoActual);
+        return "Partida: " + idPartida + " | Jugadores conectados: " + contarJugadoresConectados()
+                + "/" + numJugadoresEsperados + " | Turno de: " + actual.getNombre()
+                + " (Casilla " + actual.getCasillaActual() + ") | Movimientos: " + historialMovimientos.size();
     }
 
     public synchronized boolean registrarJugador(ManejadorCliente manejador, String nombrePropuesto) {
@@ -103,6 +116,9 @@ public class PartidaOca {
         this.fechaInicio = formatearFechaActual();
         this.enCurso = true;
         this.indiceTurnoActual = 0;
+
+        this.monitorTimer = new MonitorTiempoPartida(this);
+        this.monitorTimer.iniciarMonitorizacion(PERIODO_MONITOR_MS);
 
         System.out.println("[SERVIDOR] ¡Comienza la partida " + idPartida + "!");
         avanzarHastaJugadorDisponible(false);
@@ -266,6 +282,10 @@ public class PartidaOca {
         this.fechaFin = formatearFechaActual();
         if (this.fechaInicio == null) {
             this.fechaInicio = this.fechaFin;
+        }
+
+        if (this.monitorTimer != null) {
+            this.monitorTimer.detenerMonitorizacion();
         }
 
         String rutaXML = GestorXMLPartida.guardarPartidaXML(
