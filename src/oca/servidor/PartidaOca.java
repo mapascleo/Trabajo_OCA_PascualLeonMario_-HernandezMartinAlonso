@@ -1,7 +1,6 @@
 package oca.servidor;
 
 import java.text.SimpleDateFormat;
-
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
@@ -18,8 +17,10 @@ public class PartidaOca {
 
     private static final long PERIODO_MONITOR_MS = 30000L;
 
+    private final int numeroSala;
     private final String idPartida;
     private final int numJugadoresEsperados;
+    private final ServidorOca servidor;
     private final CountDownLatch barreraInicio;
     private final List<ManejadorCliente> clientesConectados;
     private final List<EstadoJugador> estadosJugadores;
@@ -33,10 +34,12 @@ public class PartidaOca {
     private boolean enCurso;
     private boolean finalizada;
 
-    public PartidaOca(int numJugadoresEsperados) {
+    public PartidaOca(int numeroSala, int numJugadoresEsperados, ServidorOca servidor) {
         SimpleDateFormat sdfId = new SimpleDateFormat("yyyyMMdd_HHmmss");
-        this.idPartida = "PARTIDA_" + sdfId.format(new Date());
+        this.numeroSala = numeroSala;
+        this.idPartida = "PARTIDA_S" + numeroSala + "_" + sdfId.format(new Date());
         this.numJugadoresEsperados = numJugadoresEsperados;
+        this.servidor = servidor;
         this.barreraInicio = new CountDownLatch(numJugadoresEsperados);
         this.clientesConectados = Collections.synchronizedList(new ArrayList<ManejadorCliente>());
         this.estadosJugadores = new ArrayList<EstadoJugador>();
@@ -47,8 +50,20 @@ public class PartidaOca {
         this.finalizada = false;
     }
 
+    public int getNumeroSala() {
+        return numeroSala;
+    }
+
+    public String getIdPartida() {
+        return idPartida;
+    }
+
     public CountDownLatch getBarreraInicio() {
         return barreraInicio;
+    }
+
+    public synchronized boolean tieneHueco() {
+        return !enCurso && !finalizada && estadosJugadores.size() < numJugadoresEsperados;
     }
 
     public synchronized boolean isEnCurso() {
@@ -61,10 +76,10 @@ public class PartidaOca {
 
     public synchronized String obtenerResumenMonitor() {
         if (!enCurso || estadosJugadores.isEmpty()) {
-            return "Partida sin iniciar";
+            return "Sala " + numeroSala + " (" + idPartida + ") sin iniciar";
         }
         EstadoJugador actual = estadosJugadores.get(indiceTurnoActual);
-        return "Partida: " + idPartida + " | Jugadores conectados: " + contarJugadoresConectados()
+        return "Sala " + numeroSala + " (" + idPartida + ") | Jugadores conectados: " + contarJugadoresConectados()
                 + "/" + numJugadoresEsperados + " | Turno de: " + actual.getNombre()
                 + " (Casilla " + actual.getCasillaActual() + ") | Movimientos: " + historialMovimientos.size();
     }
@@ -92,12 +107,12 @@ public class PartidaOca {
         manejador.setEstadoJugador(nuevoEstado);
 
         manejador.enviarMensaje(new Mensaje(TipoMensaje.BIENVENIDA,
-                "Bienvenido a la partida " + idPartida + " como '" + nombreFinal + "' (Turno " + orden + "). "
-                + "Esperando a que se completen los " + numJugadoresEsperados + " jugadores ("
-                + estadosJugadores.size() + "/" + numJugadoresEsperados + ")..."));
+                "Bienvenido a la Sala " + numeroSala + " (" + idPartida + ") como '" + nombreFinal
+                + "' (Turno " + orden + "). Esperando a que se completen los " + numJugadoresEsperados
+                + " jugadores (" + estadosJugadores.size() + "/" + numJugadoresEsperados + ")..."));
 
         difundirMensaje(new Mensaje(TipoMensaje.ESTADO_PARTIDA,
-                "[Sala de espera] Se ha unido " + nombreFinal + " (" + estadosJugadores.size()
+                "[Sala " + numeroSala + " - Espera] Se ha unido " + nombreFinal + " (" + estadosJugadores.size()
                 + "/" + numJugadoresEsperados + " jugadores listos).",
                 "", obtenerCopiaEstados()));
 
@@ -120,9 +135,10 @@ public class PartidaOca {
         this.monitorTimer = new MonitorTiempoPartida(this);
         this.monitorTimer.iniciarMonitorizacion(PERIODO_MONITOR_MS);
 
-        System.out.println("[SERVIDOR] ¡Comienza la partida " + idPartida + "!");
+        System.out.println("[SALA " + numeroSala + "] ¡Comienza la partida " + idPartida + "!");
         avanzarHastaJugadorDisponible(false);
-        notificarTurnoActual("¡Comienza el Juego de la Oca! Todos los jugadores están en la casilla 1.");
+        notificarTurnoActual("¡Comienza el Juego de la Oca en la Sala " + numeroSala
+                + "! Todos los jugadores están en la casilla 1.");
     }
 
     public synchronized void procesarTirada(ManejadorCliente solicitante) {
@@ -156,7 +172,7 @@ public class PartidaOca {
                 casillaOrigen, res.getCasillaFinal(), res.getTipoCasilla(),
                 res.getPenalizacion(), res.isTurnoExtra(), res.getExplicacion()));
 
-        System.out.println("[JUGADA #" + numMov + "] " + res.getExplicacion());
+        System.out.println("[SALA " + numeroSala + " - JUGADA #" + numMov + "] " + res.getExplicacion());
 
         if (res.getCasillaFinal() == TableroOca.CASILLA_META) {
             difundirMensaje(new Mensaje(TipoMensaje.RESULTADO_TIRADA,
@@ -178,7 +194,7 @@ public class PartidaOca {
         }
         EstadoJugador jugadorEnTurno = estadosJugadores.get(indiceTurnoActual);
         if (manejador.getEstadoJugador() == jugadorEnTurno) {
-            String aviso = "[TIEMPO AGOTADO] " + jugadorEnTurno.getNombre()
+            String aviso = "[SALA " + numeroSala + " - TIEMPO AGOTADO] " + jugadorEnTurno.getNombre()
                     + " tardó demasiado en lanzar el dado. Se salta su turno automáticamente.";
             System.out.println(aviso);
             avanzarHastaJugadorDisponible(true);
@@ -193,11 +209,19 @@ public class PartidaOca {
             return;
         }
         ej.setConectado(false);
-        String msgDesconexion = "[DESCONEXIÓN] El jugador " + ej.getNombre() + " ha abandonado la partida.";
+        String msgDesconexion = "[SALA " + numeroSala + " - DESCONEXIÓN] El jugador "
+                + ej.getNombre() + " ha abandonado la partida.";
         System.out.println(msgDesconexion);
 
         if (!enCurso && !finalizada) {
-            difundirMensaje(new Mensaje(TipoMensaje.ESTADO_PARTIDA, msgDesconexion, "", obtenerCopiaEstados()));
+            if (contarJugadoresConectados() == 0) {
+                while (barreraInicio.getCount() > 0) {
+                    barreraInicio.countDown();
+                }
+                finalizarPartida("CANCELADA_POR_ABANDONO", "Ninguno (sala vaciada antes de iniciar)");
+            } else {
+                difundirMensaje(new Mensaje(TipoMensaje.ESTADO_PARTIDA, msgDesconexion, "", obtenerCopiaEstados()));
+            }
             return;
         }
 
@@ -244,7 +268,7 @@ public class PartidaOca {
             } else if (candidato.getTurnosPenalizacion() > 0) {
                 int restantes = candidato.getTurnosPenalizacion() - 1;
                 candidato.setTurnosPenalizacion(restantes);
-                String avisoCastigo = "[PENALIZACIÓN] " + candidato.getNombre()
+                String avisoCastigo = "[SALA " + numeroSala + " - PENALIZACIÓN] " + candidato.getNombre()
                         + " cumple 1 turno sin tirar en la casilla " + candidato.getCasillaActual()
                         + " (le quedan " + restantes + " turno(s) de penalización).";
                 System.out.println(avisoCastigo);
@@ -262,21 +286,26 @@ public class PartidaOca {
         String nombreTurno = jugadorActivo.getNombre();
 
         difundirMensaje(new Mensaje(TipoMensaje.ESTADO_PARTIDA,
-                detalleJugadaAnterior + "\n>>> Turno actual: " + nombreTurno
+                detalleJugadaAnterior + "\n>>> [Sala " + numeroSala + "] Turno actual: " + nombreTurno
                 + " (Casilla " + jugadorActivo.getCasillaActual() + ")",
                 nombreTurno, obtenerCopiaEstados()));
 
-        for (ManejadorCliente mc : clientesConectados) {
-            if (mc.getEstadoJugador() == jugadorActivo) {
-                mc.enviarMensaje(new Mensaje(TipoMensaje.TU_TURNO,
-                        "¡Es tu turno, " + nombreTurno + "! Pulsa ENTER para lanzar el dado (o escribe SALIR).",
-                        nombreTurno, obtenerCopiaEstados()));
-                break;
+        synchronized (clientesConectados) {
+            for (ManejadorCliente mc : clientesConectados) {
+                if (mc.getEstadoJugador() == jugadorActivo) {
+                    mc.enviarMensaje(new Mensaje(TipoMensaje.TU_TURNO,
+                            "¡Es tu turno, " + nombreTurno + "! Pulsa ENTER para lanzar el dado (o escribe SALIR).",
+                            nombreTurno, obtenerCopiaEstados()));
+                    break;
+                }
             }
         }
     }
 
     private void finalizarPartida(String estadoFinal, String ganador) {
+        if (this.finalizada) {
+            return;
+        }
         this.enCurso = false;
         this.finalizada = true;
         this.fechaFin = formatearFechaActual();
@@ -293,13 +322,18 @@ public class PartidaOca {
                 estadosJugadores, historialMovimientos);
 
         String resumen = "\n======================================================\n"
-                + "              ¡FIN DE LA PARTIDA!                     \n"
+                + "         ¡FIN DE LA PARTIDA (SALA " + numeroSala + ")!         \n"
+                + "  ID Partida: " + idPartida + "\n"
                 + "  Ganador: " + ganador + "\n"
                 + "  Partida registrada en XML: " + rutaXML + "\n"
                 + "======================================================";
 
         System.out.println(resumen);
         difundirMensaje(new Mensaje(TipoMensaje.FIN_PARTIDA, resumen, "", obtenerCopiaEstados()));
+
+        if (servidor != null) {
+            servidor.eliminarPartidaFinalizada(this);
+        }
     }
 
     private void difundirMensaje(Mensaje mensaje) {
