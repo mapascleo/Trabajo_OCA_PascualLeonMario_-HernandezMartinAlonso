@@ -183,17 +183,20 @@ public class ServidorOca {
         }
     }
 
-    public void detenerServidor() {
-        if (!servidorActivo && (serverSocket == null || serverSocket.isClosed())) {
+    private boolean servidorDetenido = false;
+
+    public synchronized void detenerServidor() {
+        if (servidorDetenido) {
             return;
         }
+        servidorDetenido = true;
         servidorActivo = false;
         UtilidadesIO.cerrar(serverSocket);
         poolHilos.shutdownNow();
 
-        System.out.println("\n[SERVIDOR] Mostrando auditoría XML acumulada:");
+        System.out.println("\n[SERVIDOR] Resumen de partidas guardadas:");
         GestorXMLPartida.mostrarResumenPartidasGuardadas();
-        System.out.println("[SERVIDOR] Recursos liberados y servidor finalizado correctamente.");
+        System.out.println("[SERVIDOR] Recursos liberados y servidor finalizado.");
     }
 
     private static void rechazarConexionExtra(Socket socketExtra) {
